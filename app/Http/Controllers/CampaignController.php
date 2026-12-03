@@ -40,6 +40,10 @@ class CampaignController extends Controller
 
     public function store(Request $request)
     {
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(300);
+        }
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'type' => 'required|string|max:100',
@@ -97,7 +101,9 @@ class CampaignController extends Controller
         $myName = Setting::get('sender_name', 'ReachMail User');
         $myEmail = Setting::get('sender_email', 'me@reachmail.local');
 
-        // Create Recipient Snapshots with Personalized Placeholders
+        // Create Recipient Snapshots with Personalized Placeholders (bulk insert for speed)
+        $now = now();
+        $recipientRows = [];
         foreach ($contacts as $contact) {
             $subject = $template->subject;
             $body = $template->body_html;
@@ -119,20 +125,26 @@ class CampaignController extends Controller
                 $body = str_replace($key, $val, $body);
             }
 
-            CampaignRecipient::create([
+            $recipientRows[] = [
                 'campaign_id' => $campaign->id,
                 'contact_id' => $contact->id,
                 'email' => $contact->email,
                 'rendered_subject' => $subject,
                 'rendered_body' => $body,
                 'status' => 'pending',
-            ]);
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+
+        foreach (array_chunk($recipientRows, 200) as $chunk) {
+            CampaignRecipient::insert($chunk);
         }
 
         ActivityLog::log('campaign_created', "Created campaign '{$campaign->name}' with {$contacts->count()} recipients", $campaign);
 
         if ($validated['schedule_type'] === 'now') {
-            dispatch(new ProcessCampaignJob($campaign->id));
+            $this->dispatchCampaignWorker($campaign->id);
             return redirect()->route('campaigns.show', $campaign)->with('success', 'Campaign launched! Outreach emails are processing.');
         }
 
@@ -147,14 +159,42 @@ class CampaignController extends Controller
 
     public function launchNow(Campaign $campaign)
     {
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(300);
+        }
+
         if (in_array($campaign->status, ['processing', 'completed'])) {
             return back()->with('error', 'Campaign is already active or completed.');
         }
 
         $campaign->update(['status' => 'processing']);
-        dispatch(new ProcessCampaignJob($campaign->id));
+        $this->dispatchCampaignWorker($campaign->id);
 
         return back()->with('success', 'Campaign is now sending emails in the background.');
+    }
+
+    /**
+     * Dispatch the campaign job and spawn a one-shot background queue worker if needed.
+     */
+    protected function dispatchCampaignWorker(int $campaignId): void
+    {
+        dispatch(new ProcessCampaignJob($campaignId));
+
+        if (app()->runningUnitTests() || config('queue.default') === 'sync') {
+            return;
+        }
+
+        $artisan = base_path('artisan');
+        $php = defined('PHP_BINARY') && PHP_BINARY ? PHP_BINARY : 'php';
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            // Run detached background worker so emails send without blocking HTTP or requiring a manual worker
+            $cmd = 'start /B "" "' . $php . '" "' . $artisan . '" queue:work --stop-when-empty --tries=3 > NUL 2>&1';
+            @pclose(@popen($cmd, 'r'));
+        } else {
+            $cmd = '"' . $php . '" "' . $artisan . '" queue:work --stop-when-empty --tries=3 > /dev/null 2>&1 &';
+            @exec($cmd);
+        }
     }
 
     public function cancel(Campaign $campaign)
@@ -163,6 +203,18 @@ class CampaignController extends Controller
         ActivityLog::log('campaign_cancelled', "Cancelled campaign '{$campaign->name}'", $campaign);
 
         return back()->with('success', 'Campaign was cancelled.');
+    }
+
+    public function syncBounces(Campaign $campaign, EmailDeliveryService $delivery)
+    {
+        $bounced = $delivery->syncCampaignBounces($campaign);
+        $replied = $delivery->syncCampaignReplies($campaign);
+
+        if ($bounced > 0 || $replied > 0) {
+            return back()->with('success', "Status synced: {$bounced} failed/bounced, {$replied} new repl" . ($replied === 1 ? 'y' : 'ies') . " detected.");
+        }
+
+        return back()->with('success', 'Delivery & reply status synced: no new bounces or replies found.');
     }
 
     public function sendTest(Request $request, Campaign $campaign, EmailDeliveryService $delivery)
@@ -196,7 +248,8 @@ class CampaignController extends Controller
         if ($sent) {
             return back()->with('success', "Test message sent to {$testEmail}.");
         } else {
-            return back()->with('error', 'Failed to send test message. Check your mail configuration or Gmail account.');
+            $detail = $delivery->lastError ? " ({$delivery->lastError})" : '';
+            return back()->with('error', 'Failed to send test message. Check your mail configuration or Gmail account.' . $detail);
         }
     }
 }

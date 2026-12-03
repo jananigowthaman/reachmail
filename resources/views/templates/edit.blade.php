@@ -44,17 +44,20 @@
                     <label class="rm-label d-block">Insert Personalisation Placeholder</label>
                     <div class="d-flex flex-wrap gap-1">
                         @foreach(['first_name', 'last_name', 'full_name', 'company_name', 'job_title', 'city', 'my_name', 'my_email', 'company_website'] as $v)
-                            <button type="button" class="rm-btn rm-btn-secondary py-1 px-3 small tag-pill" data-var="{{ '{'.'{\'' . $v . '\'}'.'}' }}">
+                            <button type="button" class="rm-btn rm-btn-secondary py-1 px-3 small tag-pill" data-var="&#123;&#123;{{ $v }}&#125;&#125;">
                                 + &#123;&#123;{{ $v }}&#125;&#125;
                             </button>
                         @endforeach
                     </div>
                 </div>
 
-                <!-- Email Body HTML Editor -->
+                <!-- Email Body HTML Editor with CKEditor 5 -->
                 <div class="mb-3">
-                    <label class="rm-label">Email Body (HTML) <span class="text-danger">*</span></label>
-                    <textarea name="body_html" id="template_body" rows="12" class="rm-textarea font-monospace" required>{{ old('body_html', $template->body_html) }}</textarea>
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="rm-label mb-0">Email Body (HTML) <span class="text-danger">*</span></label>
+                        <span class="text-muted small" style="font-size: 0.75rem;"><i class="bi bi-pencil-square me-1"></i> Rich Text WYSIWYG Enabled</span>
+                    </div>
+                    <textarea name="body_html" id="template_body" class="d-none">{{ old('body_html', $template->body_html) }}</textarea>
                 </div>
 
                 <!-- Default Attachment Option -->
@@ -98,7 +101,7 @@
                     <div class="small text-muted">Subject: <span class="text-dark fw-semibold" id="preview_subject">Subject</span></div>
                 </div>
 
-                <div class="mt-3 p-3 bg-light rounded" id="preview_content" style="min-height: 250px; font-size: 0.9rem; line-height: 1.6; white-space: pre-line;">
+                <div class="mt-3 p-3 bg-white border rounded-3 shadow-sm" id="preview_content" style="min-height: 250px;">
                 </div>
             </div>
         </div>
@@ -106,6 +109,7 @@
 </form>
 
 @push('scripts')
+<script src="https://cdn.ckeditor.com/ckeditor5/41.4.2/super-build/ckeditor.js"></script>
 <script>
     const subjectInput = document.getElementById('template_subject');
     const bodyInput = document.getElementById('template_body');
@@ -124,33 +128,124 @@
         'company_website': 'https://acme.corp'
     };
 
+    let templateEditor = null;
+
     function updatePreview() {
-        let subj = subjectInput.value || '';
-        let body = bodyInput.value || '';
+        let subj = subjectInput ? (subjectInput.value || '') : '';
+        let body = templateEditor ? templateEditor.getData() : (bodyInput ? bodyInput.value : '');
+
+        if (!body || body.trim() === '') {
+            body = '<p class="text-muted fst-italic">Compose your message on the left to see the live rendering here.</p>';
+        }
 
         for (const [k, v] of Object.entries(sampleData)) {
             subj = subj.split('{{' + k + '}}').join(v);
             body = body.split('{{' + k + '}}').join(v);
+            subj = subj.split("{{'" + k + "'}}").join(v);
+            body = body.split("{{'" + k + "'}}").join(v);
         }
 
-        previewSubject.textContent = subj;
-        previewContent.innerHTML = body;
+        if (previewSubject) previewSubject.textContent = subj;
+        if (previewContent) previewContent.innerHTML = body;
     }
 
-    subjectInput.addEventListener('input', updatePreview);
-    bodyInput.addEventListener('input', updatePreview);
+    if (subjectInput) {
+        subjectInput.addEventListener('input', updatePreview);
+    }
 
+    // Initialize CKEditor 5 SuperBuild
+    CKEDITOR.ClassicEditor
+        .create(document.querySelector('#template_body'), {
+            licenseKey: 'GPL',
+            toolbar: {
+                items: [
+                    'heading', '|',
+                    'bold', 'italic', 'underline', 'strikethrough', '|',
+                    'bulletedList', 'numberedList', 'todoList', '|',
+                    'alignment', 'outdent', 'indent', '|',
+                    'fontSize', 'fontColor', 'fontBackgroundColor', '|',
+                    'link', 'insertTable', 'blockQuote', 'horizontalLine', '|',
+                    'undo', 'redo', 'sourceEditing'
+                ],
+                shouldNotGroupWhenFull: true
+            },
+            removePlugins: [
+                'ExportPdf', 'ExportPdfUI', 'ExportWord', 'ExportWordUI',
+                'AIAssistant', 'AIAssistantUI',
+                'CKBox', 'CKBoxUI', 'CKBoxEditing', 'CKBoxUtils', 'CKBoxUploadAdapter', 'CKBoxImageEdit', 'CKBoxImageEditEditing', 'CKBoxImageEditUI',
+                'CKFinder', 'CKFinderUI', 'CKFinderEditing', 'CKFinderUploadAdapter',
+                'EasyImage',
+                'RealTimeCollaborativeEditing', 'RealTimeCollaborativeComments', 'RealTimeCollaborativeTrackChanges', 'RealTimeCollaborativeRevisionHistory',
+                'PresenceList', 'Comments', 'TrackChanges', 'TrackChangesData', 'RevisionHistory', 'RevisionHistoryUI',
+                'Pagination', 'PaginationUI', 'PaginationEditing',
+                'WProofreader', 'WProofreaderUI', 'WProofreaderEditing',
+                'MathType',
+                'SlashCommand', 'SlashCommandConfig',
+                'Template', 'TemplateUI',
+                'DocumentOutline', 'FormatPainter', 'FormatPainterUI',
+                'TableOfContents', 'TableOfContentsUI', 'TableOfContentsEditing',
+                'PasteFromOfficeEnhanced',
+                'CaseChange', 'CaseChangeUI', 'CaseChangeEditing',
+                'MultiLevelList', 'MultiLevelListUI',
+                'StandardEditingMode', 'StandardEditingModeEditing', 'StandardEditingModeUI',
+                'RestrictedEditingMode', 'RestrictedEditingModeEditing', 'RestrictedEditingModeUI'
+            ],
+            placeholder: 'Compose your email message here...'
+        })
+        .then(editor => {
+            templateEditor = editor;
+
+            if (editor.isReadOnly && editor.readOnlyLocks) {
+                Array.from(editor.readOnlyLocks).forEach(lockId => {
+                    editor.disableReadOnlyMode(lockId);
+                });
+            }
+
+            editor.model.document.on('change:data', () => {
+                bodyInput.value = editor.getData();
+                updatePreview();
+            });
+
+            updatePreview();
+        })
+        .catch(error => {
+            console.error('CKEditor initialization error:', error);
+            bodyInput.classList.remove('d-none');
+            bodyInput.classList.add('rm-textarea');
+            bodyInput.rows = 12;
+            bodyInput.addEventListener('input', updatePreview);
+        });
+
+    // Tag pills placeholder insertion
     document.querySelectorAll('.tag-pill').forEach(btn => {
         btn.addEventListener('click', () => {
             const val = btn.getAttribute('data-var');
-            const start = bodyInput.selectionStart;
-            const end = bodyInput.selectionEnd;
-            bodyInput.value = bodyInput.value.substring(0, start) + val + bodyInput.value.substring(end);
-            bodyInput.focus();
-            bodyInput.selectionStart = bodyInput.selectionEnd = start + val.length;
+            if (templateEditor) {
+                templateEditor.model.change(writer => {
+                    const insertPosition = templateEditor.model.document.selection.getFirstPosition();
+                    writer.insertText(val, insertPosition);
+                });
+                templateEditor.editing.view.focus();
+                bodyInput.value = templateEditor.getData();
+            } else if (bodyInput) {
+                const start = bodyInput.selectionStart || 0;
+                const end = bodyInput.selectionEnd || 0;
+                bodyInput.value = bodyInput.value.substring(0, start) + val + bodyInput.value.substring(end);
+                bodyInput.focus();
+            }
             updatePreview();
         });
     });
+
+    // Ensure editor content is committed before form submission
+    const form = document.querySelector('form');
+    if (form) {
+        form.addEventListener('submit', () => {
+            if (templateEditor) {
+                bodyInput.value = templateEditor.getData();
+            }
+        });
+    }
 
     updatePreview();
 </script>

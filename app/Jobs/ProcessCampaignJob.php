@@ -24,6 +24,10 @@ class ProcessCampaignJob implements ShouldQueue
 
     public function handle(EmailDeliveryService $deliveryService): void
     {
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
+
         $campaign = Campaign::with(['recipients.contact', 'attachment'])->find($this->campaignId);
 
         if (!$campaign || in_array($campaign->status, ['completed', 'cancelled'])) {
@@ -56,6 +60,13 @@ class ProcessCampaignJob implements ShouldQueue
         $hasPending = $campaign->recipients()->where('status', 'pending')->exists();
 
         if (!$hasPending && $campaign->status !== 'cancelled') {
+            // Allow immediate Gmail DSN bounces (address not found / blocked) a few seconds to arrive, then sync
+            if (!app()->runningUnitTests() && $campaign->recipients()->where('status', 'sent')->exists()) {
+                sleep(6);
+                $deliveryService->syncCampaignBounces($campaign);
+                $campaign->refresh();
+            }
+
             $status = $campaign->failed_count > 0 ? 'completed_with_errors' : 'completed';
             $campaign->update([
                 'status' => $status,

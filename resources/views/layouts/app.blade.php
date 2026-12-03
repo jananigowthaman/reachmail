@@ -30,25 +30,35 @@
     <!-- Toast Notification Container -->
     <div id="rm-toast-container" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1090;">
         @if(session('success'))
-            <div class="toast rm-toast-success align-items-center mb-2 show" role="alert" aria-live="assertive" aria-atomic="true">
-                <div class="d-flex align-items-center">
-                    <div class="toast-body d-flex align-items-center gap-2 py-2 px-3 fw-medium" style="font-size: 0.88rem;">
-                        <i class="bi bi-check2-circle fs-5 text-white"></i>
-                        <span>{{ session('success') }}</span>
+            <div class="toast rm-toast rm-toast-success border-0 shadow-lg mb-2 show" role="alert" aria-live="assertive" aria-atomic="true">
+                <div class="d-flex align-items-start p-3">
+                    <div class="rm-toast-icon-wrap me-3 flex-shrink-0">
+                        <i class="bi bi-check2-circle"></i>
                     </div>
-                    <button type="button" class="btn-close me-3 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+                    <div class="flex-grow-1 me-2">
+                        <div class="fw-bold text-dark mb-1" style="font-size: 0.92rem; letter-spacing: -0.01em;">Success</div>
+                        <div class="text-secondary small" style="font-size: 0.85rem; line-height: 1.45;">
+                            {{ session('success') }}
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close flex-shrink-0" data-bs-dismiss="toast" aria-label="Close" style="font-size: 0.75rem;"></button>
                 </div>
             </div>
         @endif
 
         @if(session('error'))
-            <div class="toast rm-toast-error align-items-center mb-2 show" role="alert" aria-live="assertive" aria-atomic="true">
-                <div class="d-flex align-items-center">
-                    <div class="toast-body d-flex align-items-center gap-2 py-2 px-3 fw-medium" style="font-size: 0.88rem;">
-                        <i class="bi bi-exclamation-octagon fs-5 text-white"></i>
-                        <span>{{ session('error') }}</span>
+            <div class="toast rm-toast rm-toast-error border-0 shadow-lg mb-2 show" role="alert" aria-live="assertive" aria-atomic="true">
+                <div class="d-flex align-items-start p-3">
+                    <div class="rm-toast-icon-wrap me-3 flex-shrink-0">
+                        <i class="bi bi-exclamation-octagon"></i>
                     </div>
-                    <button type="button" class="btn-close me-3 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+                    <div class="flex-grow-1 me-2">
+                        <div class="fw-bold text-dark mb-1" style="font-size: 0.92rem; letter-spacing: -0.01em;">Notice</div>
+                        <div class="text-secondary small" style="font-size: 0.85rem; line-height: 1.45;">
+                            {{ session('error') }}
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close flex-shrink-0" data-bs-dismiss="toast" aria-label="Close" style="font-size: 0.75rem;"></button>
                 </div>
             </div>
         @endif

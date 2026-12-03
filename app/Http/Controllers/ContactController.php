@@ -9,6 +9,7 @@ use App\Models\ContactImport;
 use App\Models\ContactImportRow;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
 
 class ContactController extends Controller
@@ -162,38 +163,123 @@ class ContactController extends Controller
 
     public function bulkAction(Request $request)
     {
+        if ($request->isMethod('get')) {
+            return redirect()->route('contacts.index');
+        }
+
         $ids = $request->input('selected_contacts', []);
         $action = $request->input('bulk_action');
 
-        if (empty($ids)) {
-            return back()->with('error', 'No contacts selected for bulk action.');
+        if (!$action && $request->isMethod('delete')) {
+            $action = 'delete';
+        }
+
+        if (empty($ids) || !is_array($ids)) {
+            return redirect()->route('contacts.index')->with('error', 'No contacts selected for bulk action.');
         }
 
         if ($action === 'delete') {
+            $count = Contact::whereIn('id', $ids)->count();
             Contact::whereIn('id', $ids)->delete();
-            return back()->with('success', count($ids) . ' contacts deleted successfully.');
+            ActivityLog::log('contacts_bulk_deleted', "Bulk deleted {$count} contacts.");
+            return redirect()->route('contacts.index')->with('success', "{$count} contact(s) deleted successfully.");
         } elseif ($action === 'mark_dnc') {
-            Contact::whereIn('id', $ids)->update(['do_not_contact' => true, 'status' => 'Do Not Contact']);
-            return back()->with('success', count($ids) . ' contacts marked as Do Not Contact.');
+            $count = Contact::whereIn('id', $ids)->update(['do_not_contact' => true, 'status' => 'Do Not Contact']);
+            ActivityLog::log('contacts_bulk_dnc', "Marked {$count} contacts as Do Not Contact.");
+            return redirect()->route('contacts.index')->with('success', "{$count} contact(s) marked as Do Not Contact.");
         } elseif ($action === 'assign_category') {
             $categoryId = $request->input('bulk_category_id');
             if ($categoryId) {
                 $category = Category::find($categoryId);
                 if ($category) {
                     $category->contacts()->syncWithoutDetaching($ids);
-                    return back()->with('success', count($ids) . " contacts assigned to {$category->name}.");
+                    ActivityLog::log('contacts_bulk_category', "Assigned " . count($ids) . " contacts to category {$category->name}.");
+                    return redirect()->route('contacts.index')->with('success', count($ids) . " contact(s) assigned to {$category->name}.");
                 }
             }
         }
 
-        return back();
+        return redirect()->route('contacts.index');
     }
 
     // Step-by-Step Import Wizard
-    public function importWizard()
+    public function importWizard(Request $request)
     {
+        // If explicitly resetting, or if no valid uploaded file path exists in session, ensure step is 1
+        if ($request->has('reset') || !session()->has('import_file_path')) {
+            session()->forget([
+                'step',
+                'import_file_path',
+                'import_original_filename',
+                'import_headers',
+                'import_preview_rows',
+                'import_total_rows',
+            ]);
+        }
+
         $categories = Category::all();
         return view('contacts.import', compact('categories'));
+    }
+
+    /**
+     * Resolve the absolute disk path for a stored relative file path.
+     * Supports Laravel 11's private disk root as well as classic storage roots.
+     */
+    protected function getStoragePath(string $relativePath): string
+    {
+        $path = Storage::path($relativePath);
+        if (file_exists($path)) {
+            return $path;
+        }
+
+        $fallback = storage_path('app/' . $relativePath);
+        if (file_exists($fallback)) {
+            return $fallback;
+        }
+
+        $privateFallback = storage_path('app/private/' . $relativePath);
+        if (file_exists($privateFallback)) {
+            return $privateFallback;
+        }
+
+        return $path;
+    }
+
+    /**
+     * Robust CSV parser supporting UTF-8 BOM, multiline fields, and empty row filtering.
+     */
+    protected function parseCsvFile(string $fullPath): array
+    {
+        $rows = [];
+        if (!file_exists($fullPath) || !is_readable($fullPath)) {
+            return $rows;
+        }
+
+        if (($handle = fopen($fullPath, 'r')) !== false) {
+            // Strip UTF-8 BOM if present
+            $bom = fread($handle, 3);
+            if ($bom !== "\xEF\xBB\xBF") {
+                rewind($handle);
+            }
+
+            while (($data = fgetcsv($handle)) !== false) {
+                if (empty($data) || (count($data) === 1 && $data[0] === null)) {
+                    continue;
+                }
+                $data = array_map(function ($val) {
+                    return is_string($val) ? trim($val) : $val;
+                }, $data);
+
+                if (count(array_filter($data, fn($v) => $v !== '' && $v !== null)) === 0) {
+                    continue;
+                }
+
+                $rows[] = $data;
+            }
+            fclose($handle);
+        }
+
+        return $rows;
     }
 
     public function handleUpload(Request $request)
@@ -206,18 +292,21 @@ class ContactController extends Controller
         $originalName = $file->getClientOriginalName();
         $storedPath = $file->store('imports');
 
-        // Parse preview rows using maatwebsite/excel or basic CSV parsing
-        $fullPath = storage_path('app/' . $storedPath);
-        $rows = [];
+        // Parse preview rows using maatwebsite/excel or robust CSV parsing
+        $fullPath = $this->getStoragePath($storedPath);
+        $rawRows = [];
 
         if (Str::endsWith(strtolower($originalName), ['.xlsx', '.xls'])) {
             $sheets = Excel::toArray([], $fullPath);
             $rawRows = $sheets[0] ?? [];
         } else {
-            $rawRows = array_map('str_getcsv', file($fullPath));
+            $rawRows = $this->parseCsvFile($fullPath);
         }
 
         if (empty($rawRows)) {
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['message' => 'The uploaded spreadsheet is empty.'], 422);
+            }
             return back()->with('error', 'The uploaded spreadsheet is empty.');
         }
 
@@ -226,6 +315,7 @@ class ContactController extends Controller
 
         // Store temp preview state in session
         session([
+            'step' => 2,
             'import_file_path' => $storedPath,
             'import_original_filename' => $originalName,
             'import_headers' => array_values($headers),
@@ -233,14 +323,26 @@ class ContactController extends Controller
             'import_total_rows' => count($rawRows),
         ]);
 
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'redirect' => route('contacts.import'),
+            ]);
+        }
+
         return redirect()->route('contacts.import')->with('step', 2);
     }
 
     public function processImport(Request $request)
     {
         $filePath = session('import_file_path');
-        if (!$filePath || !file_exists(storage_path('app/' . $filePath))) {
+        if (!$filePath) {
             return redirect()->route('contacts.import')->with('error', 'Import session expired. Please re-upload your file.');
+        }
+
+        $fullPath = $this->getStoragePath($filePath);
+        if (!file_exists($fullPath)) {
+            return redirect()->route('contacts.import')->with('error', 'Uploaded import file could not be found. Please re-upload your file.');
         }
 
         $mappings = $request->input('mapping', []);
@@ -249,13 +351,11 @@ class ContactController extends Controller
         $defaultStatus = $request->input('default_status', 'Ready to Contact');
         $sourceName = $request->input('source_name', 'Spreadsheet Import');
 
-        $fullPath = storage_path('app/' . $filePath);
-
         if (Str::endsWith(strtolower($filePath), ['.xlsx', '.xls'])) {
             $sheets = Excel::toArray([], $fullPath);
             $rows = $sheets[0] ?? [];
         } else {
-            $rows = array_map('str_getcsv', file($fullPath));
+            $rows = $this->parseCsvFile($fullPath);
         }
 
         $headers = array_shift($rows);
@@ -387,10 +487,30 @@ class ContactController extends Controller
 
         ActivityLog::log('contacts_imported', "Imported {$importedCount} contacts from {$import->original_filename}", $import);
 
-        // Clear import session
-        session()->forget(['import_file_path', 'import_original_filename', 'import_headers', 'import_preview_rows', 'import_total_rows']);
+        // Clean up temporary storage file
+        if (Storage::exists($filePath)) {
+            Storage::delete($filePath);
+        }
 
-        return redirect()->route('contacts.index')->with('success', "Import finished: {$importedCount} imported, {$updatedCount} updated, {$skippedCount} skipped duplicates, {$invalidCount} invalid.");
+        // Clear import session and reset step
+        session()->forget([
+            'step',
+            'import_file_path',
+            'import_original_filename',
+            'import_headers',
+            'import_preview_rows',
+            'import_total_rows',
+        ]);
+
+        return redirect()->route('contacts.index')
+            ->with('import_summary', [
+                'imported' => $importedCount,
+                'updated' => $updatedCount,
+                'skipped' => $skippedCount,
+                'invalid' => $invalidCount,
+                'filename' => $import->original_filename,
+            ])
+            ->with('success', "Import finished: {$importedCount} imported, {$updatedCount} updated, {$skippedCount} skipped duplicates, {$invalidCount} invalid.");
     }
 
     public function export(Request $request)
@@ -420,6 +540,26 @@ class ContactController extends Controller
                 ]);
             }
 
+            fclose($file);
+        };
+
+        return response()->stream($callback, 200, $headers);
+    }
+
+    public function downloadSampleCsv()
+    {
+        $headers = [
+            'Content-Type' => 'text/csv',
+            'Content-Disposition' => 'attachment; filename="reachmail_contacts_sample.csv"',
+        ];
+
+        $callback = function () {
+            $file = fopen('php://output', 'w');
+            fputcsv($file, ['Full Name', 'Email', 'Company', 'Designation', 'Website', 'City']);
+            fputcsv($file, ['Sarah Jenkins', 'sarah.jenkins@techcorp.example', 'TechCorp Solutions', 'Technical Recruiter', 'https://techcorp.example', 'Bangalore']);
+            fputcsv($file, ['Alex Mercer', 'alex.mercer@innovatelabs.example', 'InnovateLabs', 'HR Business Partner', 'https://innovatelabs.example', 'Chennai']);
+            fputcsv($file, ['Priya Sharma', 'priya.sharma@cloudsystems.example', 'CloudSystems Inc', 'Talent Acquisition Lead', 'https://cloudsystems.example', 'Hyderabad']);
+            fputcsv($file, ['David Miller', 'd.miller@fintechglobal.example', 'FinTech Global', 'Head of People Operations', 'https://fintechglobal.example', 'Mumbai']);
             fclose($file);
         };
 

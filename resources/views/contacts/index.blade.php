@@ -12,7 +12,7 @@
         <a href="{{ route('contacts.export') }}" class="rm-btn rm-btn-secondary">
             <i class="bi bi-download"></i> Export CSV
         </a>
-        <a href="{{ route('contacts.import') }}" class="rm-btn rm-btn-secondary">
+        <a href="{{ route('contacts.import', ['reset' => 1]) }}" class="rm-btn rm-btn-secondary">
             <i class="bi bi-file-earmark-spreadsheet"></i> Import CSV/XLSX
         </a>
         <a href="{{ route('contacts.create') }}" class="rm-btn rm-btn-primary">
@@ -61,7 +61,7 @@
     </form>
 </div>
 
-<!-- Contacts Table & Bulk Actions -->
+<!-- Bulk Actions Toolbar Form -->
 <form method="POST" action="{{ route('contacts.bulkAction') }}" id="bulk-action-form">
     @csrf
     <div class="d-flex align-items-center justify-content-between mb-3 px-1">
@@ -81,8 +81,9 @@
         </div>
         <span class="text-muted small">Showing {{ $contacts->firstItem() ?? 0 }}-{{ $contacts->lastItem() ?? 0 }} of {{ $contacts->total() }} contacts</span>
     </div>
+</form>
 
-    <div class="rm-table-wrapper">
+<div class="rm-table-wrapper">
         @if($contacts->isEmpty())
             <div class="rm-empty-state">
                 <div class="rm-empty-icon">
@@ -117,7 +118,7 @@
                         @foreach($contacts as $contact)
                             <tr>
                                 <td>
-                                    <input type="checkbox" name="selected_contacts[]" value="{{ $contact->id }}" class="form-check-input contact-checkbox">
+                                    <input type="checkbox" name="selected_contacts[]" value="{{ $contact->id }}" form="bulk-action-form" class="form-check-input contact-checkbox">
                                 </td>
                                 <td>
                                     <div class="fw-semibold text-dark">
@@ -192,13 +193,72 @@
 
             @if($contacts->hasPages())
                 <!-- Pagination -->
-                <div class="p-3 border-top">
+                <div class="px-4 py-3 border-top bg-white rounded-bottom-4">
                     {{ $contacts->links() }}
                 </div>
             @endif
         @endif
     </div>
-</form>
+
+@if(session('import_summary'))
+    <!-- Import Summary Modal Popup -->
+    <div class="modal fade" id="importSummaryModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+        <div class="modal-dialog modal-dialog-centered" style="max-width: 440px;">
+            <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                <div class="modal-header border-0 pb-0 pt-4 px-4 justify-content-center text-center position-relative">
+                    <button type="button" class="btn-close position-absolute top-0 end-0 m-3" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <div class="d-flex flex-column align-items-center">
+                        <div class="rounded-circle d-flex align-items-center justify-content-center mb-3 shadow-sm" style="width: 60px; height: 60px; background: #ecfdf5; color: #059669; font-size: 2rem;">
+                            <i class="bi bi-check-lg"></i>
+                        </div>
+                        <h4 class="modal-title fw-bold text-dark" style="font-size: 1.25rem;">Contacts Imported!</h4>
+                        <p class="text-muted small mb-0">Your contact file has been processed successfully.</p>
+                    </div>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="row g-2 mb-2">
+                        <div class="col-6">
+                            <div class="p-3 rounded-3 text-center" style="background: #f0fdf4; border: 1px solid #bbf7d0;">
+                                <div class="fs-4 fw-bold text-success">{{ session('import_summary.imported', 0) }}</div>
+                                <div class="text-muted small fw-medium" style="font-size: 0.78rem;">New Contacts</div>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="p-3 rounded-3 text-center" style="background: #eff6ff; border: 1px solid #bfdbfe;">
+                                <div class="fs-4 fw-bold text-primary">{{ session('import_summary.updated', 0) }}</div>
+                                <div class="text-muted small fw-medium" style="font-size: 0.78rem;">Updated Records</div>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="p-3 rounded-3 text-center" style="background: #fffbeb; border: 1px solid #fef3c7;">
+                                <div class="fs-4 fw-bold text-warning">{{ session('import_summary.skipped', 0) }}</div>
+                                <div class="text-muted small fw-medium" style="font-size: 0.78rem;">Skipped Duplicates</div>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="p-3 rounded-3 text-center" style="background: #fef2f2; border: 1px solid #fecaca;">
+                                <div class="fs-4 fw-bold text-danger">{{ session('import_summary.invalid', 0) }}</div>
+                                <div class="text-muted small fw-medium" style="font-size: 0.78rem;">Invalid Rows</div>
+                            </div>
+                        </div>
+                    </div>
+                    @if(session('import_summary.filename'))
+                        <div class="text-center mt-3">
+                            <span class="badge bg-light text-muted border px-2 py-1 small">
+                                <i class="bi bi-file-earmark-spreadsheet me-1"></i> {{ session('import_summary.filename') }}
+                            </span>
+                        </div>
+                    @endif
+                </div>
+                <div class="modal-footer border-0 pt-0 pb-4 px-4 justify-content-center">
+                    <button type="button" class="rm-btn rm-btn-primary w-100 py-2 justify-content-center" data-bs-dismiss="modal">
+                        View Contacts <i class="bi bi-arrow-right ms-1"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+@endif
 
 @push('scripts')
 <script>
@@ -238,6 +298,55 @@
             catSelect.classList.add('d-none');
         }
     });
+
+    // Handle bulk action submission with validation and confirmation
+    const bulkForm = document.getElementById('bulk-action-form');
+    if (bulkForm) {
+        bulkForm.addEventListener('submit', function(e) {
+            const actionSelect = document.getElementById('bulk_action_select');
+            const selectedAction = actionSelect ? actionSelect.value : '';
+
+            if (!selectedAction) {
+                e.preventDefault();
+                alert('Please select an action from the Bulk Actions dropdown.');
+                return false;
+            }
+
+            const checkedBoxes = Array.from(document.querySelectorAll('.contact-checkbox:checked'));
+            if (checkedBoxes.length === 0) {
+                e.preventDefault();
+                alert('Please select at least one contact to apply the bulk action.');
+                return false;
+            }
+
+            // Ensure checked contacts are submitted regardless of DOM layout
+            bulkForm.querySelectorAll('input[data-injected="true"]').forEach(el => el.remove());
+            checkedBoxes.forEach(cb => {
+                if (cb.form !== bulkForm) {
+                    const hidden = document.createElement('input');
+                    hidden.type = 'hidden';
+                    hidden.name = 'selected_contacts[]';
+                    hidden.value = cb.value;
+                    hidden.setAttribute('data-injected', 'true');
+                    bulkForm.appendChild(hidden);
+                }
+            });
+
+            if (selectedAction === 'delete') {
+                if (!confirm(`Are you sure you want to delete the ${checkedBoxes.length} selected contact(s)? This action cannot be undone.`)) {
+                    e.preventDefault();
+                    return false;
+                }
+            }
+        });
+    }
+
+    // Auto-show import summary modal popup if present
+    const importModalEl = document.getElementById('importSummaryModal');
+    if (importModalEl) {
+        const importModal = new bootstrap.Modal(importModalEl);
+        importModal.show();
+    }
 </script>
 @endpush
 @endsection

@@ -21,27 +21,12 @@
     $fileName = session('import_original_filename', '');
 @endphp
 
-<!-- Wizard Stepper Indicator -->
-<div class="rm-card mb-4 p-3">
-    <div class="d-flex justify-content-between align-items-center position-relative">
-        <div class="d-flex align-items-center gap-2">
-            <span class="badge {{ $step >= 1 ? 'bg-dark' : 'bg-light text-muted border' }} rounded-circle p-2 px-3">1</span>
-            <span class="fw-semibold {{ $step >= 1 ? 'text-dark' : 'text-muted' }}">Upload File</span>
-        </div>
-        <div class="flex-grow-1 border-top mx-3 border-light"></div>
-        <div class="d-flex align-items-center gap-2">
-            <span class="badge {{ $step >= 2 ? 'bg-dark' : 'bg-light text-muted border' }} rounded-circle p-2 px-3">2</span>
-            <span class="fw-semibold {{ $step >= 2 ? 'text-dark' : 'text-muted' }}">Map Columns & Configure</span>
-        </div>
-    </div>
-</div>
-
 @if($step == 1)
     <!-- Step 1: Upload File -->
     <div class="row justify-content-center">
         <div class="col-12 col-lg-8">
             <div class="rm-card text-center p-5">
-                <form method="POST" action="{{ route('contacts.import.upload') }}" enctype="multipart/form-data">
+                <form method="POST" action="{{ route('contacts.import.upload') }}" enctype="multipart/form-data" id="import-upload-form">
                     @csrf
                     <div class="mb-4">
                         <div class="rm-empty-icon mx-auto" style="width: 72px; height: 72px; font-size: 2rem;">
@@ -52,13 +37,31 @@
                     </div>
 
                     <div class="mb-4 max-w-md mx-auto">
-                        <input type="file" name="spreadsheet" class="form-control rm-input p-3" required accept=".csv, .xlsx, .xls, text/csv">
+                        <input type="file" name="spreadsheet" id="spreadsheet-input" class="form-control rm-input p-3" required accept=".csv, .xlsx, .xls, text/csv">
                     </div>
 
-                    <div class="d-flex justify-content-center gap-2">
-                        <button type="submit" class="rm-btn rm-btn-primary px-4 py-2">
+                    <!-- Live Upload Progress Card (Reveals during upload) -->
+                    <div id="upload-progress-container" class="d-none mb-4 max-w-md mx-auto text-start p-3 border rounded-3 bg-light shadow-sm">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="fw-semibold small text-dark text-truncate me-2" id="upload-filename">contacts.csv</span>
+                            <span class="small fw-bold text-primary flex-shrink-0" id="upload-percent-text">0%</span>
+                        </div>
+                        <div class="progress mb-2" style="height: 8px; border-radius: 999px;">
+                            <div id="upload-card-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-primary" role="progressbar" style="width: 0%;"></div>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center text-muted" style="font-size: 0.75rem;">
+                            <span id="upload-status-text">Uploading file...</span>
+                            <span id="upload-bytes-text">0 KB / 0 KB</span>
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-center align-items-center gap-2 flex-wrap">
+                        <button type="submit" id="upload-submit-btn" class="rm-btn rm-btn-primary px-4 py-2">
                             Upload and Inspect Columns <i class="bi bi-arrow-right ms-1"></i>
                         </button>
+                        <a href="{{ route('contacts.sampleCsv') }}" class="rm-btn rm-btn-secondary px-3 py-2 text-decoration-none">
+                            <i class="bi bi-download me-1"></i> Download Sample CSV
+                        </a>
                     </div>
                 </form>
             </div>
@@ -160,7 +163,9 @@
                     </div>
 
                     <div class="d-flex justify-content-between pt-3 border-top">
-                        <a href="{{ route('contacts.import') }}" class="rm-btn rm-btn-secondary">Start Over</a>
+                        <a href="{{ route('contacts.import', ['reset' => 1]) }}" class="rm-btn rm-btn-secondary">
+                            <i class="bi bi-arrow-counterclockwise me-1"></i> Start Over (Upload New File)
+                        </a>
                         <button type="submit" class="rm-btn rm-btn-primary px-4">
                             Run Safe Import <i class="bi bi-check2-circle ms-1"></i>
                         </button>
@@ -170,4 +175,122 @@
         </div>
     </div>
 @endif
+
+@push('scripts')
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const uploadForm = document.getElementById('import-upload-form');
+        if (!uploadForm) return;
+
+        uploadForm.addEventListener('submit', function(e) {
+            const fileInput = document.getElementById('spreadsheet-input');
+            if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
+                return;
+            }
+
+            e.preventDefault();
+
+            const file = fileInput.files[0];
+            const formData = new FormData(uploadForm);
+            const xhr = new XMLHttpRequest();
+
+            // Live upload progress elements
+            const progressContainer = document.getElementById('upload-progress-container');
+            const cardProgressBar = document.getElementById('upload-card-progress-bar');
+            const cardPercentText = document.getElementById('upload-percent-text');
+            const cardFilename = document.getElementById('upload-filename');
+            const cardStatusText = document.getElementById('upload-status-text');
+            const cardBytesText = document.getElementById('upload-bytes-text');
+            const submitBtn = document.getElementById('upload-submit-btn');
+
+            // Format helper
+            function formatBytes(bytes) {
+                if (!bytes || bytes === 0) return '0 B';
+                const k = 1024;
+                const sizes = ['B', 'KB', 'MB', 'GB'];
+                const i = Math.floor(Math.log(bytes) / Math.log(k));
+                return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+            }
+
+            // Display progress components and button loading state
+            if (progressContainer) progressContainer.classList.remove('d-none');
+            if (cardFilename) cardFilename.textContent = file.name;
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status"></span>Uploading...';
+            }
+
+            // Upload progress event
+            xhr.upload.addEventListener('progress', function(event) {
+                if (event.lengthComputable) {
+                    const percent = Math.round((event.loaded / event.total) * 100);
+
+                    // Update top connecting line
+                    if (topProgressBar) topProgressBar.style.width = percent + '%';
+                    if (topProgressPct) topProgressPct.textContent = percent + '%';
+                    if (topProgressLbl) {
+                        topProgressLbl.textContent = percent < 100 ? 'Uploading file...' : 'Inspecting spreadsheet...';
+                    }
+
+                    // Update card progress bar & details
+                    if (cardProgressBar) cardProgressBar.style.width = percent + '%';
+                    if (cardPercentText) cardPercentText.textContent = percent + '%';
+                    if (cardBytesText) cardBytesText.textContent = `${formatBytes(event.loaded)} / ${formatBytes(event.total)}`;
+                    if (cardStatusText) {
+                        cardStatusText.textContent = percent < 100 ? 'Uploading file...' : 'Processing spreadsheet...';
+                    }
+                }
+            });
+
+            // Upload completion event
+            xhr.addEventListener('load', function() {
+                if (xhr.status >= 200 && xhr.status < 300) {
+                    if (topProgressBar) topProgressBar.style.width = '100%';
+                    if (topProgressPct) topProgressPct.textContent = '100%';
+                    if (topProgressLbl) topProgressLbl.textContent = 'Complete! Loading Step 2...';
+                    if (cardProgressBar) cardProgressBar.style.width = '100%';
+                    if (cardPercentText) cardPercentText.textContent = '100%';
+                    if (cardStatusText) cardStatusText.textContent = 'Complete! Loading preview...';
+
+                    let redirectUrl = window.location.href;
+                    try {
+                        const res = JSON.parse(xhr.responseText);
+                        if (res.redirect) redirectUrl = res.redirect;
+                    } catch (err) {}
+
+                    window.location.href = redirectUrl;
+                } else {
+                    let errorMsg = 'An error occurred during upload. Please try again.';
+                    try {
+                        const res = JSON.parse(xhr.responseText);
+                        if (res.message) errorMsg = res.message;
+                        if (res.errors && res.errors.spreadsheet) errorMsg = res.errors.spreadsheet[0];
+                    } catch (e) {}
+
+                    alert(errorMsg);
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.innerHTML = 'Upload and Inspect Columns <i class="bi bi-arrow-right ms-1"></i>';
+                    }
+                    if (topProgressLbl) topProgressLbl.textContent = 'Upload failed';
+                }
+            });
+
+            xhr.addEventListener('error', function() {
+                alert('Upload failed due to network error. Please try again.');
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = 'Upload and Inspect Columns <i class="bi bi-arrow-right ms-1"></i>';
+                }
+                if (topProgressLbl) topProgressLbl.textContent = 'Upload error';
+            });
+
+            xhr.open('POST', uploadForm.action, true);
+            xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+            xhr.setRequestHeader('Accept', 'application/json');
+            xhr.send(formData);
+        });
+    });
+</script>
+@endpush
 @endsection

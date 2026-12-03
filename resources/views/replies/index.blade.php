@@ -75,7 +75,7 @@
             </table>
         </div>
         @if($replies->hasPages())
-            <div class="p-3 border-top">
+            <div class="px-4 py-3 border-top bg-white rounded-bottom-4">
                 {{ $replies->links() }}
             </div>
         @endif

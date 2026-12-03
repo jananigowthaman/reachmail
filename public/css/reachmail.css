@@ -433,29 +433,52 @@ body {
     box-shadow: 0 0 0 3px var(--rm-accent-soft);
 }
 
-/* Toast Notification Styling */
-.rm-toast-success {
-    background: linear-gradient(135deg, #15803d 0%, #166534 100%) !important;
-    color: #ffffff !important;
-    border-radius: var(--rm-radius-pill) !important;
-    box-shadow: 0 8px 20px -4px rgba(21, 128, 61, 0.35) !important;
-    border: none !important;
+/* Toast Notification Styling - Modern Floating Card */
+.rm-toast {
+    min-width: 320px;
+    max-width: 420px;
+    background: #ffffff !important;
+    border-radius: 16px !important;
+    border: 1px solid rgba(30, 27, 24, 0.08) !important;
+    box-shadow: 0 16px 36px -6px rgba(15, 23, 42, 0.14), 0 4px 12px -2px rgba(15, 23, 42, 0.06) !important;
+    overflow: hidden;
 }
 
-.rm-toast-error {
-    background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%) !important;
-    color: #ffffff !important;
-    border-radius: var(--rm-radius-pill) !important;
-    box-shadow: 0 8px 20px -4px rgba(220, 38, 38, 0.35) !important;
-    border: none !important;
+.rm-toast-success .rm-toast-icon-wrap {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    min-height: 38px;
+    border-radius: 10px;
+    background: #ecfdf5;
+    color: #059669;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
 }
 
-.rm-toast-success .btn-close, .rm-toast-error .btn-close {
-    filter: brightness(0) invert(1);
-    opacity: 0.8;
+.rm-toast-error .rm-toast-icon-wrap {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    min-height: 38px;
+    border-radius: 10px;
+    background: #fef2f2;
+    color: #dc2626;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
 }
 
-.rm-toast-success .btn-close:hover, .rm-toast-error .btn-close:hover {
+.rm-toast .btn-close {
+    opacity: 0.45;
+    filter: none !important;
+    transition: opacity 0.2s ease;
+}
+
+.rm-toast .btn-close:hover {
     opacity: 1;
 }
 .rm-search-box {
@@ -525,4 +548,159 @@ body {
     max-width: 440px;
     margin: 0 auto 1.5rem auto;
     line-height: 1.55;
+}
+
+/* ==========================================================================
+   ReachMail Pagination Design System
+   ========================================================================== */
+.rm-pagination,
+.pagination {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.rm-page-item,
+.page-item {
+    display: inline-flex;
+}
+
+.rm-page-link,
+.page-link {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    height: 36px;
+    padding: 0 12px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    font-family: var(--rm-font);
+    color: #475569;
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px !important;
+    text-decoration: none;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.rm-page-link:hover,
+.page-link:hover {
+    color: #0f172a;
+    background-color: #f8fafc;
+    border-color: #cbd5e1;
+    transform: translateY(-1px);
+    box-shadow: 0 3px 6px rgba(0, 0, 0, 0.05);
+}
+
+.rm-page-item.active .rm-page-link,
+.page-item.active .page-link {
+    color: #ffffff !important;
+    background: #0f172a !important;
+    border-color: #0f172a !important;
+    box-shadow: 0 4px 10px rgba(15, 23, 42, 0.25);
+    cursor: default;
+    transform: none;
+}
+
+.rm-page-item.disabled .rm-page-link,
+.page-item.disabled .page-link {
+    color: #94a3b8;
+    background-color: #f8fafc;
+    border-color: #e2e8f0;
+    opacity: 0.6;
+    pointer-events: none;
+    box-shadow: none;
+    transform: none;
+}
+
+.border-top:has(.pagination),
+.border-top:has(.rm-pagination) {
+    border-top: 1px solid rgba(30, 27, 24, 0.06) !important;
+    background-color: #ffffff;
+    border-bottom-left-radius: 16px;
+    border-bottom-right-radius: 16px;
+}
+
+/* ==========================================================================
+   CKEditor 5 ReachMail Design System
+   ========================================================================== */
+.ck-editor {
+    width: 100% !important;
+}
+
+.ck-editor__editable_inline {
+    min-height: 290px !important;
+    max-height: 520px !important;
+    font-family: var(--rm-font) !important;
+    font-size: 0.95rem !important;
+    line-height: 1.65 !important;
+    color: #1e293b !important;
+    border-bottom-left-radius: 12px !important;
+    border-bottom-right-radius: 12px !important;
+    padding: 1.25rem 1.5rem !important;
+    cursor: text !important;
+    pointer-events: auto !important;
+    user-select: text !important;
+    -webkit-user-select: text !important;
+}
+
+.ck.ck-toolbar {
+    border-top-left-radius: 12px !important;
+    border-top-right-radius: 12px !important;
+    border-color: #e2e8f0 !important;
+    background: #f8fafc !important;
+    padding: 6px 10px !important;
+}
+
+.ck.ck-editor__main > .ck-editor__editable {
+    border-color: #e2e8f0 !important;
+    background: #ffffff !important;
+}
+
+.ck.ck-editor__main > .ck-editor__editable.ck-focused {
+    border-color: #0f172a !important;
+    box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.08) !important;
+}
+
+.ck.ck-button {
+    border-radius: 6px !important;
+}
+
+/* Recipient Preview Box Typography */
+#preview_content {
+    color: #1e293b;
+    font-size: 0.92rem;
+    line-height: 1.65;
+}
+
+#preview_content p {
+    margin-bottom: 0.85rem;
+}
+
+#preview_content ul,
+#preview_content ol {
+    padding-left: 1.4rem;
+    margin-bottom: 0.85rem;
+}
+
+#preview_content li {
+    margin-bottom: 0.25rem;
+}
+
+#preview_content table {
+    width: 100%;
+    margin-bottom: 1rem;
+    border-collapse: collapse;
+}
+
+#preview_content table td,
+#preview_content table th {
+    border: 1px solid #cbd5e1;
+    padding: 6px 10px;
 }

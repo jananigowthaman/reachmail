@@ -67,20 +67,53 @@ class AttachmentController extends Controller
 
     public function download(Attachment $attachment)
     {
-        if (!Storage::exists($attachment->file_path)) {
-            return back()->with('error', 'The requested file could not be found.');
+        $filePath = $attachment->file_path;
+
+        if (empty($filePath)) {
+            return back()->with('error', 'The requested file record does not have a valid file path.');
         }
 
-        return Storage::download($attachment->file_path, $attachment->file_name);
+        try {
+            if (Storage::exists($filePath)) {
+                return Storage::download($filePath, $attachment->file_name ?? basename($filePath));
+            }
+
+            $localAppPath = storage_path('app/' . $filePath);
+            if (file_exists($localAppPath)) {
+                return response()->download($localAppPath, $attachment->file_name ?? basename($filePath));
+            }
+
+            $localPrivatePath = storage_path('app/private/' . $filePath);
+            if (file_exists($localPrivatePath)) {
+                return response()->download($localPrivatePath, $attachment->file_name ?? basename($filePath));
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        return back()->with('error', 'The requested file could not be found on storage.');
     }
 
     public function destroy(Attachment $attachment)
     {
-        if (Storage::exists($attachment->file_path)) {
-            Storage::delete($attachment->file_path);
+        $filePath = $attachment->file_path;
+
+        if (!empty($filePath)) {
+            try {
+                if (Storage::exists($filePath)) {
+                    Storage::delete($filePath);
+                } elseif (file_exists(storage_path('app/' . $filePath))) {
+                    @unlink(storage_path('app/' . $filePath));
+                } elseif (file_exists(storage_path('app/private/' . $filePath))) {
+                    @unlink(storage_path('app/private/' . $filePath));
+                }
+            } catch (\Throwable $e) {
+                // Report error but do not block deletion of database record
+                report($e);
+            }
         }
 
-        $name = $attachment->display_name;
+        $name = $attachment->display_name ?? 'Attachment';
         $attachment->delete();
 
         ActivityLog::log('file_deleted', "Deleted file {$name}");

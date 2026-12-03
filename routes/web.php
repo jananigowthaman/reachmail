@@ -28,7 +28,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/contacts/import/upload', [ContactController::class, 'handleUpload'])->name('contacts.import.upload');
     Route::post('/contacts/import/process', [ContactController::class, 'processImport'])->name('contacts.import.process');
     Route::get('/contacts/export', [ContactController::class, 'export'])->name('contacts.export');
-    Route::post('/contacts/bulk-action', [ContactController::class, 'bulkAction'])->name('contacts.bulkAction');
+    Route::get('/contacts/sample-csv', [ContactController::class, 'downloadSampleCsv'])->name('contacts.sampleCsv');
+    Route::match(['get', 'post', 'delete'], '/contacts/bulk-action', [ContactController::class, 'bulkAction'])->name('contacts.bulkAction');
     Route::resource('contacts', ContactController::class);
 
     // Categories
@@ -48,6 +49,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/campaigns/{campaign}/send-test', [CampaignController::class, 'sendTest'])->name('campaigns.sendTest');
     Route::post('/campaigns/{campaign}/launch', [CampaignController::class, 'launchNow'])->name('campaigns.launch');
     Route::post('/campaigns/{campaign}/cancel', [CampaignController::class, 'cancel'])->name('campaigns.cancel');
+    Route::post('/campaigns/{campaign}/sync-bounces', [CampaignController::class, 'syncBounces'])->name('campaigns.syncBounces');
     Route::resource('campaigns', CampaignController::class);
 
     // Job Applications

@@ -6,6 +6,7 @@ use App\Models\EmailReply;
 use App\Models\EmailAccount;
 use App\Models\Contact;
 use App\Models\Campaign;
+use App\Models\CampaignRecipient;
 use App\Models\ActivityLog;
 use Illuminate\Http\Request;
 
@@ -107,17 +108,39 @@ class EmailReplyController extends Controller
                     $contact = Contact::where('normalized_email', Contact::normalizeEmail($senderEmail))->first();
 
                     if ($contact) {
+                        $threadId = $msg->getThreadId();
+                        $receivedAt = $msg->getInternalDate()
+                            ? \Carbon\Carbon::createFromTimestamp((int) floor($msg->getInternalDate() / 1000))
+                            : now();
+
+                        $recipient = CampaignRecipient::where('provider_thread_id', $threadId)->first()
+                            ?? CampaignRecipient::where('contact_id', $contact->id)
+                                ->where('status', 'sent')
+                                ->latest('sent_at')
+                                ->first();
+
                         EmailReply::create([
                             'contact_id' => $contact->id,
+                            'campaign_id' => $recipient?->campaign_id,
+                            'campaign_recipient_id' => $recipient?->id,
                             'sender_email' => $senderEmail,
                             'sender_name' => trim(str_replace("<{$senderEmail}>", '', $from)),
                             'subject' => $subject,
                             'snippet' => $msg->getSnippet(),
                             'provider_message_id' => $msgId,
-                            'provider_thread_id' => $msg->getThreadId(),
-                            'received_at' => now(),
+                            'provider_thread_id' => $threadId,
+                            'received_at' => $receivedAt,
                             'status' => 'unread',
                         ]);
+
+                        if ($recipient && !$recipient->replied_at) {
+                            $recipient->update(['replied_at' => $receivedAt]);
+                            if ($recipient->campaign) {
+                                $recipient->campaign->update([
+                                    'replied_count' => $recipient->campaign->recipients()->whereNotNull('replied_at')->count(),
+                                ]);
+                            }
+                        }
 
                         $contact->update(['status' => 'Replied', 'reply_status' => 'Replied']);
                         $syncedCount++;
